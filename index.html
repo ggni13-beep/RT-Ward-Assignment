@@ -54,6 +54,7 @@
     </div>
     <div id="signedIn" class="hidden">
       <p id="adminIdentity" class="hint"></p>
+      <p id="permissionStatus" class="hint" aria-live="polite"></p>
       <div id="editorControls" class="hidden">\n      <div class="row" style="margin:12px 0">
         <select id="areaSelect" aria-label="選擇病房區域">
           <option value="W1">W1</option><option value="W2">W2</option>
@@ -62,7 +63,7 @@
         <input id="codeInput" placeholder="輸入人員代碼，以逗號分隔" autocomplete="off">
         <button id="saveBtn">儲存配置</button>
       </div>
-      <p class="hint">例如：A、B、C。儲存時會覆蓋該區域目前的代碼清單；不會修改其他區域。</p>
+      <p class="hint">例如：A、B、C。儲存時只更新所選區域的主要人員代碼，不會修改樓層資料。</p>
       </div>\n      <button class="secondary" id="logoutBtn">登出</button>
     </div>
     <div id="adminError" class="error" role="alert"></div>
@@ -73,7 +74,7 @@
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
   import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-  import { getFirestore, doc, onSnapshot, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+  import { getFirestore, doc, collection, onSnapshot, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
   // 請在部署前填入 Firebase Console > Project settings > Your apps 的設定值。
   const firebaseConfig = {
@@ -92,12 +93,7 @@
     "willmot0505@gmail.com"
   ].map(email => email.toLowerCase()));
 
-  const areasMeta = {
-    W1: { floors: "14F" },
-    W2: { floors: "7F、8F、9F" },
-    W3: { floors: "5F、6F、11F、13F" },
-    W4: { floors: "西址、12F、15F" }
-  };
+  const legacyAreaDefaults = { W1:["14F"], W2:["7F","8F","9F"], W3:["5F","6F","11F","13F"], W4:["西址","12F","15F"] };
   const cards = document.getElementById("areaCards");
   const statusEl = document.getElementById("syncStatus");
   const panel = document.getElementById("adminPanel");
@@ -105,6 +101,7 @@
   const adminToggle = document.getElementById("adminToggle");
   let currentUser = null;
   let areaData = {};
+  let areaOrder = [];
 
   const configMissing = Object.values(firebaseConfig).some(v => String(v).startsWith("REPLACE_"));
   if (configMissing) {
@@ -117,47 +114,45 @@
     const db = getFirestore(app);
     const provider = new GoogleAuthProvider();
 
-    function render() {
-      cards.innerHTML = "";
-      Object.keys(areasMeta).forEach(area => {
-        const data = areaData[area] || {};
-        const codes = Array.isArray(data.staff_codes) ? data.staff_codes : [];
-        const card = document.createElement("article");
-        card.className = "card";
-        const h = document.createElement("h2"); h.textContent = area;
-        const floors = document.createElement("div"); floors.className = "floors"; const floorValue = Array.isArray(data.floors) ? data.floors.join("、") : (data.floors || areasMeta[area].floors);
-        floors.textContent = floorValue;
-        const codeWrap = document.createElement("div"); codeWrap.className = "codes";
-        if (!codes.length) {
-          const empty = document.createElement("span"); empty.className = "empty"; empty.textContent = "尚未設定人員代碼"; codeWrap.append(empty);
-        } else {
-          codes.forEach(code => { const el = document.createElement("span"); el.className = "code"; el.textContent = code; codeWrap.append(el); });
-        }
-        const updated = document.createElement("div"); updated.className = "updated";
-        updated.textContent = data.updated_at?.toDate ? "最近更新：" + data.updated_at.toDate().toLocaleString("zh-TW") : "等待配置資料";
-        card.append(h, floors, codeWrap, updated); cards.append(card);
-      });
-      const selected = document.getElementById("areaSelect").value;
-      document.getElementById("codeInput").value = (areaData[selected]?.staff_codes || []).join("、");
+    function activeAreas() { return areaOrder.filter(id => areaData[id] && areaData[id].active !== false); }
+    function selectedAreaId() { return document.getElementById("areaSelect").value; }
+    function syncAreaEditor() {
+      const id=selectedAreaId(), data=areaData[id];
+      document.getElementById("areaCodeInput").value=data?.area_code||id||"";
+      document.getElementById("areaNameInput").value=data?.area_name||data?.area_code||id||"";
+      document.getElementById("areaSortInput").value=Number.isFinite(data?.sort_order)?data.sort_order:Math.max(0,areaOrder.indexOf(id));
+      document.getElementById("areaActiveInput").value=data?.active===false?"false":"true";
+      document.getElementById("codeInput").value=(data?.staff_codes||[]).join("、");
+      document.getElementById("saveBtn").disabled=!data||data.active===false;
     }
-
-    // 依目前 Firestore Rules 逐份讀取 W1–W4；避免 collection query 被拒絕。
-    // 逐份監聽也能保留即時同步，不需放寬公開讀取權限。
-    Object.keys(areasMeta).forEach(area => {
-      onSnapshot(doc(db, "areas", area), snapshot => {
-        if (snapshot.exists()) {
-          areaData[area] = snapshot.data();
-        } else {
-          delete areaData[area];
-        }
-        render();
-        statusEl.textContent = "資料已同步";
-      }, err => {
-        // Keep read diagnostics visible on the public page; the previous message was
-        // written only inside the hidden admin panel, concealing the actual cause.
-        statusEl.textContent = area + " 讀取失敗（" + (err.code || "unknown") + "）：" + err.message;
-        errorEl.textContent = area + " 讀取失敗（" + (err.code || "unknown") + "）：" + err.message;
+    function render() {
+      areaOrder.sort((a,b)=>(Number(areaData[a]?.sort_order??9999)-Number(areaData[b]?.sort_order??9999))||String(areaData[a]?.area_code||a).localeCompare(String(areaData[b]?.area_code||b),"zh-Hant"));
+      cards.innerHTML="";
+      activeAreas().forEach(id=>{
+        const data=areaData[id]||{}, codes=Array.isArray(data.staff_codes)?data.staff_codes:[];
+        const card=document.createElement("article"); card.className="card";
+        const h=document.createElement("h2"); h.textContent=data.area_code||id;
+        const name=document.createElement("div"); name.className="floors"; name.textContent=data.area_name||"";
+        const floor=document.createElement("div"); floor.className="floors";
+        floor.textContent=(Array.isArray(data.floors)?data.floors:(legacyAreaDefaults[id]||[])).join("、")||"樓層尚未設定";
+        const codeWrap=document.createElement("div"); codeWrap.className="codes";
+        if(!codes.length){const empty=document.createElement("span");empty.className="empty";empty.textContent="尚未設定人員代碼";codeWrap.append(empty);}
+        else codes.forEach(code=>{const el=document.createElement("span");el.className="code";el.textContent=code;codeWrap.append(el);});
+        const updated=document.createElement("div");updated.className="updated";updated.textContent=data.updated_at?.toDate?"最近更新："+data.updated_at.toDate().toLocaleString("zh-TW"):"等待配置資料";
+        card.append(h,name,floor,codeWrap,updated);cards.append(card);
       });
+      const select=document.getElementById("areaSelect"), previous=select.value; select.innerHTML="";
+      areaOrder.forEach(id=>{const d=areaData[id]||{},o=document.createElement("option");o.value=id;o.textContent=(d.area_code||id)+(d.active===false?"（已停用）":"");select.append(o);});
+      if(areaData[previous])select.value=previous;else if(areaOrder.length)select.value=areaOrder[0];
+      syncAreaEditor();
+    }
+    // Dynamic collection listener; requires reviewed V2 Firestore Rules to be deployed.
+    onSnapshot(collection(db,"areas"),snapshot=>{
+      const next={};snapshot.forEach(item=>{next[item.id]=item.data();});
+      areaData=next;areaOrder=Object.keys(next);render();statusEl.textContent="區域資料已同步（"+areaOrder.length+" 區）";
+    },err=>{
+      statusEl.textContent="區域讀取失敗（"+(err.code||"unknown")+"）："+err.message;
+      errorEl.textContent="動態區域讀取失敗。請確認已部署經審核的 V2 Rules；目前正式 Rules 只允許逐筆讀取 W1–W4。\n"+err.message;
     });
 
     adminToggle.addEventListener("click", () => panel.classList.toggle("hidden"));
@@ -167,7 +162,7 @@
       catch (e) { errorEl.textContent = e.message; }
     });
     document.getElementById("logoutBtn").addEventListener("click", () => signOut(auth));
-    document.getElementById("areaSelect").addEventListener("change", render);
+    document.getElementById("areaSelect").addEventListener("change", syncAreaEditor);
     onAuthStateChanged(auth, user => {
       currentUser = user;
       document.getElementById("signedOut").classList.toggle("hidden", !!user);
@@ -184,12 +179,29 @@
           ? "管理者白名單符合：可使用管理介面。實際寫入仍由 Firebase Security Rules 驗證。"
           : "此帳號不在目前 V2 前端管理者白名單中，因此不顯示編輯功能。若屬既有 UID 管理者，仍須另外整合其身分；請勿以登入成功視為具有管理權限。";
       document.getElementById("saveBtn").disabled = !isListedAdmin;
+      document.getElementById("saveAreaBtn").disabled = !isListedAdmin;
+      document.getElementById("newAreaBtn").disabled = !isListedAdmin;
       adminToggle.textContent = user ? "管理者設定" : "管理者登入";
+    });
+
+    document.getElementById("newAreaBtn").addEventListener("click",()=>{
+      const id=crypto.randomUUID();areaData[id]={area_code:"新區域",area_name:"新區域",active:true,sort_order:areaOrder.length,staff_codes:[],floors:[]};areaOrder.push(id);render();document.getElementById("areaCodeInput").focus();errorEl.textContent="請修改區域代碼與名稱，再按「儲存區域資料」建立。";
+    });
+    document.getElementById("saveAreaBtn").addEventListener("click",async()=>{
+      if(!currentUser||!ADMIN_EMAILS.has((currentUser.email||"").toLowerCase())){errorEl.textContent="此帳號沒有管理者白名單權限。";return;}
+      const id=selectedAreaId(),existing=areaData[id]||{},areaCode=document.getElementById("areaCodeInput").value.trim(),areaName=document.getElementById("areaNameInput").value.trim(),sort=Number(document.getElementById("areaSortInput").value),active=document.getElementById("areaActiveInput").value==="true";
+      if(!areaCode||!areaName||!Number.isFinite(sort)||sort<0){errorEl.textContent="請填寫區域代碼、名稱及有效排序數字。";return;}
+      if(areaOrder.some(other=>other!==id&&(areaData[other]?.area_code||other).toLowerCase()===areaCode.toLowerCase())){errorEl.textContent="區域代碼不可重複。";return;}
+      const btn=document.getElementById("saveAreaBtn");btn.disabled=true;errorEl.textContent="";
+      try{const batch=writeBatch(db),floors=Array.isArray(existing.floors)?existing.floors:(legacyAreaDefaults[id]||[]);
+        batch.set(doc(db,"areas",id),{area_code:areaCode,area_name:areaName,active,sort_order:sort,staff_codes:Array.isArray(existing.staff_codes)?existing.staff_codes:[],floors,support_staff_codes:Array.isArray(existing.support_staff_codes)?existing.support_staff_codes:[],created_at:existing.created_at||serverTimestamp(),updated_at:serverTimestamp(),updated_by:currentUser.uid},{merge:true});
+        batch.set(doc(db,"auditLogs",crypto.randomUUID()),{action:existing.area_code?"update_area_metadata":"create_area",area_id:id,area_code:areaCode,actor_uid:currentUser.uid,created_at:serverTimestamp()});await batch.commit();errorEl.style.color="#16734b";errorEl.textContent="區域資料已儲存。";
+      }catch(e){errorEl.style.color="#a83c3c";errorEl.textContent="儲存區域失敗："+e.message;}finally{btn.disabled=false;}
     });
 
     document.getElementById("saveBtn").addEventListener("click", async () => {
       if (!currentUser || !ADMIN_EMAILS.has((currentUser.email || "").toLowerCase())) { errorEl.textContent = "此帳號沒有前端管理者白名單權限。"; return; }
-      const area = document.getElementById("areaSelect").value;
+      const area = selectedAreaId();
       const raw = document.getElementById("codeInput").value;
       const codes = [...new Set(raw.split(/[、,，\s]+/).map(x => x.trim()).filter(Boolean))];
       if (codes.some(x => x.length > 12)) { errorEl.textContent = "人員代碼不可超過 12 個字元。"; return; }
@@ -199,15 +211,17 @@
         // Preserve the verified Firestore schema: area_name (string), floors (list), staff_codes (list).
         // Keep the existing floors array exactly; never replace it with the old UI's display string.
         const existing = areaData[area] || {};
-        const floors = Array.isArray(existing.floors)
-          ? existing.floors
-          : String(existing.floors || areasMeta[area].floors).split(/[、,，]+/).map(x => x.trim()).filter(Boolean);
+        const floors = Array.isArray(existing.floors) ? existing.floors : (legacyAreaDefaults[area] || []);
         const batch = writeBatch(db);
         batch.set(doc(db, "areas", area), {
-          area_name: existing.area_name || area,
+          area_code: existing.area_code || area,
+          area_name: existing.area_name || existing.area_code || area,
+          active: existing.active !== false,
+          sort_order: Number(existing.sort_order ?? Math.max(0,areaOrder.indexOf(area))),
           floors,
           staff_codes: codes,
-          updated_at: serverTimestamp()
+          support_staff_codes: Array.isArray(existing.support_staff_codes) ? existing.support_staff_codes : [],
+          updated_at: serverTimestamp(), updated_by: currentUser.uid
         }, { merge: true });
         batch.set(doc(db, "auditLogs", crypto.randomUUID()), {
           action: "update_area", area_code: area, staff_codes: codes,
