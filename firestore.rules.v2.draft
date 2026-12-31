@@ -1,0 +1,82 @@
+// FIRESTORE RULES V2 DRAFT — DO NOT PUBLISH UNTIL REVIEWED AND TESTED
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.enabled == true;
+    }
+    function validStringList(value, maxItems) {
+      return value is list && value.size() <= maxItems;
+    }
+    match /admins/{uid} {
+      allow read, write: if false;
+    }
+    match /areas/{areaId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly([
+          'area_code','area_name','active','sort_order','staff_codes',
+          'floors','support_staff_codes','created_at','updated_at','updated_by'
+        ])
+        && request.resource.data.area_code is string
+        && request.resource.data.area_name is string
+        && request.resource.data.active is bool
+        && request.resource.data.sort_order is number
+        && validStringList(request.resource.data.staff_codes, 20)
+        && (!('support_staff_codes' in request.resource.data)
+          || validStringList(request.resource.data.support_staff_codes, 20));
+      allow delete: if false;
+    }
+    match /floors/{floorId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly([
+          'area_id','floor_label','active','sort_order','created_at','updated_at','updated_by'
+        ])
+        && request.resource.data.area_id is string
+        && request.resource.data.floor_label is string
+        && request.resource.data.active is bool
+        && request.resource.data.sort_order is number;
+      allow delete: if false;
+    }
+    match /roundSchedules/{scheduleId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.area_id is string
+        && request.resource.data.weekday is int
+        && request.resource.data.weekday >= 1
+        && request.resource.data.weekday <= 7
+        && request.resource.data.physician is string
+        && request.resource.data.planned_time is string;
+      allow delete: if false;
+    }
+    match /roundExceptions/{exceptionId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.area_id is string
+        && request.resource.data.date is string
+        && request.resource.data.action in ['override','cancel','extra'];
+      allow delete: if false;
+    }
+    match /supportRequests/{requestId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.area_id is string
+        && request.resource.data.date is string
+        && request.resource.data.status in ['requested','assigned','closed']
+        && request.resource.data.reason is string
+        && request.resource.data.support_staff_codes is list;
+      allow delete: if false;
+    }
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.actor_uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
