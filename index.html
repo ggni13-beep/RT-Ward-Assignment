@@ -192,7 +192,9 @@
   let floorOrder = [];
   let roundData = {};
   let roundOrder = [];
-  let exceptionData = {};\n  let supportData = {};\n  let supportOrder = [];
+  let exceptionData = {};
+  let supportData = {};
+  let supportOrder = [];
 
   const configMissing = Object.values(firebaseConfig).some(v => String(v).startsWith("REPLACE_"));
   if (configMissing) {
