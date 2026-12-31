@@ -68,6 +68,21 @@
         <button id="saveAreaBtn">儲存區域資料</button>
         <button id="newAreaBtn" class="secondary">新增區域</button>
       </div>
+      <h3>樓層／病房分區管理</h3>
+      <div class="row" style="margin:12px 0">
+        <select id="floorAreaSelect" aria-label="樓層所屬區域"></select>
+        <select id="floorSelect" aria-label="選擇樓層編輯"></select>
+      </div>
+      <div class="row" style="margin:12px 0">
+        <input id="floorLabelInput" placeholder="樓層或分區，例如 15F(AB)、15F(C)、西址">
+        <input id="floorSortInput" type="number" placeholder="排序" style="max-width:110px">
+        <select id="floorActiveInput"><option value="true">啟用</option><option value="false">停用</option></select>
+      </div>
+      <div class="row" style="margin:12px 0">
+        <button id="saveFloorBtn">儲存樓層</button>
+        <button id="newFloorBtn" class="secondary">新增樓層／分區</button>
+      </div>
+      <p class="hint">樓層資料獨立儲存在 floors collection。新增、移動或停用樓層不會修改主要人員配置。既有 W1–W4 floors 陣列會保留作為相容顯示，需另行確認後才遷移。</p>
       <h3>主要人員配置</h3>
       <div class="row" style="margin:12px 0">
         <input id="codeInput" placeholder="輸入人員代碼，以逗號分隔" autocomplete="off">
@@ -112,7 +127,7 @@
   const adminToggle = document.getElementById("adminToggle");
   let currentUser = null;
   let areaData = {};
-  let areaOrder = [];
+  let areaOrder = [];\n  let floorData = {};\n  let floorOrder = [];
 
   const configMissing = Object.values(firebaseConfig).some(v => String(v).startsWith("REPLACE_"));
   if (configMissing) {
@@ -145,7 +160,9 @@
         const h=document.createElement("h2"); h.textContent=data.area_code||id;
         const name=document.createElement("div"); name.className="floors"; name.textContent=data.area_name||"";
         const floor=document.createElement("div"); floor.className="floors";
-        floor.textContent=(Array.isArray(data.floors)?data.floors:(legacyAreaDefaults[id]||[])).join("、")||"樓層尚未設定";
+        const managedFloors=floorOrder.filter(fid=>floorData[fid]?.area_id===id&&floorData[fid]?.active!==false).sort((a,b)=>(Number(floorData[a].sort_order??9999)-Number(floorData[b].sort_order??9999))).map(fid=>floorData[fid].floor_label);
+        const legacy=Array.isArray(data.floors)?data.floors:(legacyAreaDefaults[id]||[]);
+        floor.textContent=(managedFloors.length?managedFloors:legacy).join("、")||"樓層尚未設定";
         const codeWrap=document.createElement("div"); codeWrap.className="codes";
         if(!codes.length){const empty=document.createElement("span");empty.className="empty";empty.textContent="尚未設定人員代碼";codeWrap.append(empty);}
         else codes.forEach(code=>{const el=document.createElement("span");el.className="code";el.textContent=code;codeWrap.append(el);});
@@ -157,6 +174,27 @@
       if(areaData[previous])select.value=previous;else if(areaOrder.length)select.value=areaOrder[0];
       syncAreaEditor();
     }
+    function syncFloorEditor() {
+      const areaSelect=document.getElementById("floorAreaSelect"), floorSelect=document.getElementById("floorSelect");
+      const oldArea=areaSelect.value, oldFloor=floorSelect.value;
+      areaSelect.innerHTML="";
+      areaOrder.forEach(id=>{const d=areaData[id]||{},o=document.createElement("option");o.value=id;o.textContent=d.area_code||id;areaSelect.append(o);});
+      if(areaData[oldArea])areaSelect.value=oldArea; else if(areaOrder.length)areaSelect.value=areaOrder[0];
+      floorSelect.innerHTML="";
+      floorOrder.filter(id=>floorData[id]?.area_id===areaSelect.value).sort((a,b)=>(Number(floorData[a].sort_order??9999)-Number(floorData[b].sort_order??9999))).forEach(id=>{const d=floorData[id],o=document.createElement("option");o.value=id;o.textContent=d.floor_label+(d.active===false?"（停用）":"");floorSelect.append(o);});
+      if(floorData[oldFloor]&&floorData[oldFloor].area_id===areaSelect.value)floorSelect.value=oldFloor;
+      const selected=floorData[floorSelect.value];
+      document.getElementById("floorLabelInput").value=selected?.floor_label||"";
+      document.getElementById("floorSortInput").value=selected?.sort_order??floorSelect.options.length;
+      document.getElementById("floorActiveInput").value=selected?.active===false?"false":"true";
+    }
+    onSnapshot(collection(db,"floors"),snapshot=>{
+      const next={};snapshot.forEach(item=>{next[item.id]=item.data();});
+      floorData=next;floorOrder=Object.keys(next);render();
+    },err=>{
+      errorEl.textContent="樓層資料讀取失敗："+err.message+"（請先審核並部署 V2 Firestore Rules）";
+    });
+
     // Dynamic collection listener; requires reviewed V2 Firestore Rules to be deployed.
     onSnapshot(collection(db,"areas"),snapshot=>{
       const next={};snapshot.forEach(item=>{next[item.id]=item.data();});
@@ -173,7 +211,35 @@
       catch (e) { errorEl.textContent = e.message; }
     });
     document.getElementById("logoutBtn").addEventListener("click", () => signOut(auth));
-    document.getElementById("areaSelect").addEventListener("change", syncAreaEditor);
+    document.getElementById("areaSelect").addEventListener("change", syncAreaEditor);\n    document.getElementById("floorAreaSelect").addEventListener("change",syncFloorEditor);
+    document.getElementById("floorSelect").addEventListener("change",syncFloorEditor);
+    document.getElementById("newFloorBtn").addEventListener("click",()=>{
+      document.getElementById("floorSelect").value="";
+      document.getElementById("floorLabelInput").value="";
+      document.getElementById("floorSortInput").value=document.getElementById("floorSelect").options.length;
+      document.getElementById("floorActiveInput").value="true";
+      document.getElementById("floorLabelInput").focus();
+    });
+    document.getElementById("saveFloorBtn").addEventListener("click",async()=>{
+      if(!currentUser||!ADMIN_EMAILS.has((currentUser.email||"").toLowerCase())){errorEl.textContent="此帳號沒有管理者白名單權限。";return;}
+      const id=document.getElementById("floorSelect").value||crypto.randomUUID();
+      const areaId=document.getElementById("floorAreaSelect").value;
+      const label=document.getElementById("floorLabelInput").value.trim();
+      const sort=Number(document.getElementById("floorSortInput").value);
+      const active=document.getElementById("floorActiveInput").value==="true";
+      if(!areaData[areaId]||!label||!Number.isFinite(sort)||sort<0){errorEl.textContent="請選擇區域，並填寫樓層名稱及有效排序數字。";return;}
+      if(floorOrder.some(fid=>fid!==id&&floorData[fid]?.area_id===areaId&&(floorData[fid]?.floor_label||"").toLowerCase()===label.toLowerCase())){errorEl.textContent="同一區域內不可有重複樓層名稱。";return;}
+      const btn=document.getElementById("saveFloorBtn");btn.disabled=true;
+      try{
+        const previous=floorData[id]||{};
+        const batch=writeBatch(db);
+        batch.set(doc(db,"floors",id),{area_id:areaId,floor_label:label,active,sort_order:sort,created_at:previous.created_at||serverTimestamp(),updated_at:serverTimestamp(),updated_by:currentUser.uid},{merge:true});
+        batch.set(doc(db,"auditLogs",crypto.randomUUID()),{entity_type:"floor",entity_id:id,action:previous.floor_label?"update_floor":"create_floor",actor_uid:currentUser.uid,created_at:serverTimestamp()});
+        await batch.commit();errorEl.style.color="#16734b";errorEl.textContent="樓層資料已儲存；主要人員配置未變更。";
+      }catch(e){errorEl.style.color="#a83c3c";errorEl.textContent="樓層儲存失敗："+e.message;}
+      finally{btn.disabled=false;}
+    });
+
     onAuthStateChanged(auth, user => {
       currentUser = user;
       document.getElementById("signedOut").classList.toggle("hidden", !!user);
@@ -191,7 +257,7 @@
           : "此帳號不在目前 V2 前端管理者白名單中，因此不顯示編輯功能。若屬既有 UID 管理者，仍須另外整合其身分；請勿以登入成功視為具有管理權限。";
       document.getElementById("saveBtn").disabled = !isListedAdmin;
       document.getElementById("saveAreaBtn").disabled = !isListedAdmin;
-      document.getElementById("newAreaBtn").disabled = !isListedAdmin;
+      document.getElementById("newAreaBtn").disabled = !isListedAdmin;\n      document.getElementById("saveFloorBtn").disabled = !isListedAdmin;\n      document.getElementById("newFloorBtn").disabled = !isListedAdmin;
       adminToggle.textContent = user ? "管理者設定" : "管理者登入";
     });
 
