@@ -16,7 +16,7 @@
     .card{background:#fff;border:1px solid #dce5ed;border-radius:13px;padding:17px;box-shadow:0 2px 8px #17324d0a}
     .card h2{margin:0 0 7px;font-size:1.15rem;color:#17324d}.floors{font-size:.85rem;color:#607286;margin-bottom:15px}
     .codes{display:flex;gap:7px;flex-wrap:wrap;min-height:35px}.code{background:#eaf1f7;border:1px solid #d6e1eb;border-radius:7px;padding:6px 10px;font-weight:650;font-size:.9rem}
-    .empty{font-size:.86rem;color:#8493a2;padding:6px 0}.updated{font-size:.73rem;color:#8795a3;margin-top:14px}
+    .empty{font-size:.86rem;color:#8493a2;padding:6px 0}.updated{font-size:.73rem;color:#8795a3;margin-top:14px}\n    .round-alert{margin:10px 0 12px;padding:10px 12px;border-left:4px solid #d18a18;background:#fff5df;border-radius:7px;color:#67430a;font-weight:750;font-size:.92rem}
     button{border:0;border-radius:8px;padding:10px 13px;font:inherit;cursor:pointer;background:#1f5f91;color:#fff}
     button.secondary{background:#e7edf3;color:#20384e}button.danger{background:#a83c3c}
     button:disabled{opacity:.55;cursor:not-allowed}
@@ -83,6 +83,40 @@
         <button id="newFloorBtn" class="secondary">新增樓層／分區</button>
       </div>
       <p class="hint">樓層資料獨立儲存在 floors collection。新增、移動或停用樓層不會修改主要人員配置。既有 W1–W4 floors 陣列會保留作為相容顯示，需另行確認後才遷移。</p>
+      <h3>查房排程管理</h3>
+      <div class="row" style="margin:12px 0">
+        <select id="roundAreaSelect" aria-label="查房責任區域"></select>
+        <select id="roundSelect" aria-label="選擇查房排程"></select>
+      </div>
+      <div class="row" style="margin:12px 0">
+        <select id="roundWeekday"><option value="1">星期一</option><option value="2">星期二</option><option value="3">星期三</option><option value="4">星期四</option><option value="5">星期五</option><option value="6">星期六</option><option value="7">星期日</option></select>
+        <select id="roundRecurrence"><option value="weekly">每週</option><option value="biweekly">隔週</option><option value="monthly">每月（同星期）</option></select>
+        <input id="roundInterval" type="number" min="1" value="1" placeholder="週期間隔">
+      </div>
+      <div class="row" style="margin:12px 0">
+        <input id="roundPhysician" placeholder="醫師，例如 廖醫師">
+        <input id="roundTime" type="time" value="10:00">
+        <input id="roundStart" type="date" aria-label="排程開始日期">
+        <input id="roundEnd" type="date" aria-label="排程結束日期（可空白）">
+        <select id="roundActive"><option value="true">啟用</option><option value="false">停用</option></select>
+      </div>
+      <div class="row" style="margin:12px 0">
+        <button id="saveRoundBtn">儲存固定排程</button>
+        <button id="newRoundBtn" class="secondary">新增固定排程</button>
+        <button id="seedRoundsBtn" class="secondary">建立初始 W1–W4 排程</button>
+      </div>
+      <h3>單日查房例外</h3>
+      <div class="row" style="margin:12px 0">
+        <input id="roundExceptionDate" type="date">
+        <select id="roundExceptionAction"><option value="override">改期／更換醫師</option><option value="cancel">取消當日查房</option><option value="extra">臨時加開</option></select>
+        <input id="roundExceptionPhysician" placeholder="醫師（取消可留空）">
+        <input id="roundExceptionTime" type="time">
+      </div>
+      <div class="row" style="margin:12px 0">
+        <input id="roundExceptionNote" placeholder="備註（選填）">
+        <button id="saveRoundExceptionBtn">儲存單日例外</button>
+      </div>
+      <p class="hint">提醒依 Asia/Taipei 日期計算，只在當天有有效查房時顯示於區域卡片；單日例外不改變後續固定週期。</p>
       <h3>主要人員配置</h3>
       <div class="row" style="margin:12px 0">
         <input id="codeInput" placeholder="輸入人員代碼，以逗號分隔" autocomplete="off">
@@ -127,7 +161,7 @@
   const adminToggle = document.getElementById("adminToggle");
   let currentUser = null;
   let areaData = {};
-  let areaOrder = [];\n  let floorData = {};\n  let floorOrder = [];
+  let areaOrder = [];\n  let floorData = {};\n  let floorOrder = [];\n  let roundData = {};\n  let roundOrder = [];\n  let exceptionData = {};
 
   const configMissing = Object.values(firebaseConfig).some(v => String(v).startsWith("REPLACE_"));
   if (configMissing) {
@@ -151,6 +185,45 @@
       document.getElementById("codeInput").value=(data?.staff_codes||[]).join("、");
       document.getElementById("saveBtn").disabled=!data||data.active===false;
     }
+    function taipeiToday() {
+      const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+      const get=t=>parts.find(p=>p.type===t)?.value;
+      return get("year")+"-"+get("month")+"-"+get("day");
+    }
+    function dateWeekday(dateText) { const d=new Date(dateText+"T00:00:00Z"); return d.getUTCDay()===0?7:d.getUTCDay(); }
+    function roundOccurs(s,dateText) {
+      if(s.active===false||!s.start_date||dateText<s.start_date||(s.end_date&&dateText>s.end_date))return false;
+      const day=dateWeekday(dateText); if(day!==Number(s.weekday))return false;
+      const start=new Date(s.start_date+"T00:00:00Z"), current=new Date(dateText+"T00:00:00Z");
+      if(s.recurrence==="monthly")return start.getUTCDate()===current.getUTCDate();
+      const weeks=Math.floor((current-start)/604800000);
+      return s.recurrence==="biweekly" ? weeks>=0&&weeks%Math.max(1,Number(s.interval)||2)===0
+        : weeks>=0&&weeks%Math.max(1,Number(s.interval)||1)===0;
+    }
+    function todaysRounds(areaId) {
+      const today=taipeiToday(), base=roundOrder.filter(id=>roundData[id]?.area_id===areaId&&roundOccurs(roundData[id],today)).map(id=>({physician:roundData[id].physician,time:roundData[id].planned_time,schedule_id:id}));
+      const exceptions=Object.values(exceptionData).filter(x=>x.area_id===areaId&&x.date===today);
+      let result=base.filter(x=>!exceptions.some(e=>e.action==="cancel"&&(!e.schedule_id||e.schedule_id===x.schedule_id)));
+      exceptions.filter(e=>e.action==="override").forEach(e=>{result=result.filter(x=>x.schedule_id!==e.schedule_id);result.push({physician:e.physician||"未指定醫師",time:e.planned_time||"時間待定"});});
+      exceptions.filter(e=>e.action==="extra").forEach(e=>result.push({physician:e.physician||"未指定醫師",time:e.planned_time||"時間待定"}));
+      return result;
+    }
+    function syncRoundEditor() {
+      const area=document.getElementById("roundAreaSelect"), select=document.getElementById("roundSelect"), oldArea=area.value,old=select.value;
+      area.innerHTML="";areaOrder.forEach(id=>{const o=document.createElement("option");o.value=id;o.textContent=areaData[id]?.area_code||id;area.append(o);});
+      if(areaData[oldArea])area.value=oldArea;else if(areaOrder.length)area.value=areaOrder[0];
+      select.innerHTML="";roundOrder.filter(id=>roundData[id]?.area_id===area.value).forEach(id=>{const s=roundData[id],o=document.createElement("option");o.value=id;o.textContent=(s.physician||"未指定醫師")+"｜"+(s.planned_time||"");select.append(o);});
+      if(roundData[old]&&roundData[old].area_id===area.value)select.value=old;
+      const s=roundData[select.value]||{};
+      document.getElementById("roundWeekday").value=String(s.weekday||2);
+      document.getElementById("roundRecurrence").value=s.recurrence||"weekly";
+      document.getElementById("roundInterval").value=s.interval||1;
+      document.getElementById("roundPhysician").value=s.physician||"";
+      document.getElementById("roundTime").value=s.planned_time||"10:00";
+      document.getElementById("roundStart").value=s.start_date||taipeiToday();
+      document.getElementById("roundEnd").value=s.end_date||"";
+      document.getElementById("roundActive").value=s.active===false?"false":"true";
+    }
     function render() {
       areaOrder.sort((a,b)=>(Number(areaData[a]?.sort_order??9999)-Number(areaData[b]?.sort_order??9999))||String(areaData[a]?.area_code||a).localeCompare(String(areaData[b]?.area_code||b),"zh-Hant"));
       cards.innerHTML="";
@@ -167,6 +240,8 @@
         if(!codes.length){const empty=document.createElement("span");empty.className="empty";empty.textContent="尚未設定人員代碼";codeWrap.append(empty);}
         else codes.forEach(code=>{const el=document.createElement("span");el.className="code";el.textContent=code;codeWrap.append(el);});
         const updated=document.createElement("div");updated.className="updated";updated.textContent=data.updated_at?.toDate?"最近更新："+data.updated_at.toDate().toLocaleString("zh-TW"):"等待配置資料";
+        const rounds=todaysRounds(id);
+        rounds.forEach(r=>{const alert=document.createElement("div");alert.className="round-alert";const weekday=["","星期一","星期二","星期三","星期四","星期五","星期六","星期日"][dateWeekday(taipeiToday())];alert.textContent="今日查房｜"+weekday+"｜"+r.physician+"｜預計時間 "+r.time;card.append(alert);});
         card.append(h,name,floor,codeWrap,updated);cards.append(card);
       });
       const select=document.getElementById("areaSelect"), previous=select.value; select.innerHTML="";
@@ -195,6 +270,9 @@
       errorEl.textContent="樓層資料讀取失敗："+err.message+"（請先審核並部署 V2 Firestore Rules）";
     });
 
+    onSnapshot(collection(db,"roundSchedules"),snapshot=>{roundData={};snapshot.forEach(item=>{roundData[item.id]=item.data();});roundOrder=Object.keys(roundData);syncRoundEditor();render();},err=>{errorEl.textContent="查房排程讀取失敗："+err.message;});
+    onSnapshot(collection(db,"roundExceptions"),snapshot=>{exceptionData={};snapshot.forEach(item=>{exceptionData[item.id]=item.data();});render();},err=>{errorEl.textContent="查房例外讀取失敗："+err.message;});
+
     // Dynamic collection listener; requires reviewed V2 Firestore Rules to be deployed.
     onSnapshot(collection(db,"areas"),snapshot=>{
       const next={};snapshot.forEach(item=>{next[item.id]=item.data();});
@@ -213,6 +291,32 @@
     document.getElementById("logoutBtn").addEventListener("click", () => signOut(auth));
     document.getElementById("areaSelect").addEventListener("change", syncAreaEditor);\n    document.getElementById("floorAreaSelect").addEventListener("change",syncFloorEditor);
     document.getElementById("floorSelect").addEventListener("change",syncFloorEditor);
+    document.getElementById("roundAreaSelect").addEventListener("change",syncRoundEditor);
+    document.getElementById("roundSelect").addEventListener("change",syncRoundEditor);
+    document.getElementById("newRoundBtn").addEventListener("click",()=>{document.getElementById("roundSelect").value="";document.getElementById("roundPhysician").value="";document.getElementById("roundTime").value="10:00";document.getElementById("roundStart").value=taipeiToday();document.getElementById("roundEnd").value="";document.getElementById("roundActive").value="true";});
+    document.getElementById("saveRoundBtn").addEventListener("click",async()=>{
+      if(!currentUser||!ADMIN_EMAILS.has((currentUser.email||"").toLowerCase())){errorEl.textContent="此帳號沒有管理者白名單權限。";return;}
+      const id=document.getElementById("roundSelect").value||crypto.randomUUID(),areaId=document.getElementById("roundAreaSelect").value;
+      const weekday=Number(document.getElementById("roundWeekday").value),recurrence=document.getElementById("roundRecurrence").value,interval=Number(document.getElementById("roundInterval").value);
+      const physician=document.getElementById("roundPhysician").value.trim(),planned_time=document.getElementById("roundTime").value,start_date=document.getElementById("roundStart").value,end_date=document.getElementById("roundEnd").value,active=document.getElementById("roundActive").value==="true";
+      if(!areaData[areaId]||!physician||!planned_time||!start_date||!Number.isInteger(interval)||interval<1||(end_date&&end_date<start_date)){errorEl.textContent="請完整填寫區域、醫師、時間、開始日期及有效週期間隔。";return;}
+      try{const old=roundData[id]||{},batch=writeBatch(db);batch.set(doc(db,"roundSchedules",id),{area_id:areaId,weekday,recurrence,interval,start_date,end_date:end_date||null,physician,planned_time,active,created_at:old.created_at||serverTimestamp(),updated_at:serverTimestamp(),updated_by:currentUser.uid},{merge:true});batch.set(doc(db,"auditLogs",crypto.randomUUID()),{entity_type:"roundSchedule",entity_id:id,action:old.area_id?"update_round_schedule":"create_round_schedule",actor_uid:currentUser.uid,created_at:serverTimestamp()});await batch.commit();errorEl.textContent="固定查房排程已儲存。";}catch(e){errorEl.textContent="查房排程儲存失敗："+e.message;}
+    });
+    document.getElementById("seedRoundsBtn").addEventListener("click",async()=>{
+      if(!currentUser||!ADMIN_EMAILS.has((currentUser.email||"").toLowerCase())){errorEl.textContent="此帳號沒有管理者白名單權限。";return;}
+      const defaults=[["W1",2,"郭主任","13:30"],["W2",3,"廖醫師","14:00"],["W3",5,"廖醫師","10:00"],["W4",5,"廖醫師","11:00"]];
+      const batch=writeBatch(db);let count=0;
+      defaults.forEach(([code,weekday,physician,time])=>{const areaId=areaOrder.find(id=>(areaData[id]?.area_code||id)===code);if(!areaId)return;const id="initial_"+code;if(roundData[id])return;batch.set(doc(db,"roundSchedules",id),{area_id:areaId,weekday,recurrence:"weekly",interval:1,start_date:taipeiToday(),end_date:null,physician,planned_time:time,active:true,created_at:serverTimestamp(),updated_at:serverTimestamp(),updated_by:currentUser.uid});batch.set(doc(db,"auditLogs",crypto.randomUUID()),{entity_type:"roundSchedule",entity_id:id,action:"seed_initial_round_schedule",actor_uid:currentUser.uid,created_at:serverTimestamp()});count++;});
+      if(!count){errorEl.textContent="沒有可新增的排程；請確認 W1–W4 區域存在，且初始排程尚未建立。";return;}
+      try{await batch.commit();errorEl.textContent="已建立 "+count+" 筆初始每週查房排程。";}catch(e){errorEl.textContent="建立初始排程失敗："+e.message;}
+    });
+    document.getElementById("saveRoundExceptionBtn").addEventListener("click",async()=>{
+      if(!currentUser||!ADMIN_EMAILS.has((currentUser.email||"").toLowerCase())){errorEl.textContent="此帳號沒有管理者白名單權限。";return;}
+      const areaId=document.getElementById("roundAreaSelect").value,date=document.getElementById("roundExceptionDate").value,action=document.getElementById("roundExceptionAction").value,physician=document.getElementById("roundExceptionPhysician").value.trim(),planned_time=document.getElementById("roundExceptionTime").value,note=document.getElementById("roundExceptionNote").value.trim(),schedule_id=document.getElementById("roundSelect").value||null;
+      if(!areaData[areaId]||!date||(action!=="cancel"&&(!physician||!planned_time))){errorEl.textContent="請選擇區域及日期；改期或加開需填寫醫師與時間。";return;}
+      try{const id=crypto.randomUUID(),batch=writeBatch(db);batch.set(doc(db,"roundExceptions",id),{area_id:areaId,date,action,physician,planned_time,note,schedule_id,created_at:serverTimestamp(),updated_at:serverTimestamp(),updated_by:currentUser.uid});batch.set(doc(db,"auditLogs",crypto.randomUUID()),{entity_type:"roundException",entity_id:id,action:"create_round_exception",actor_uid:currentUser.uid,created_at:serverTimestamp()});await batch.commit();errorEl.textContent="單日查房例外已儲存；固定週期不受影響。";}catch(e){errorEl.textContent="單日例外儲存失敗："+e.message;}
+    });
+
     document.getElementById("newFloorBtn").addEventListener("click",()=>{
       document.getElementById("floorSelect").value="";
       document.getElementById("floorLabelInput").value="";
@@ -257,7 +361,7 @@
           : "此帳號不在目前 V2 前端管理者白名單中，因此不顯示編輯功能。若屬既有 UID 管理者，仍須另外整合其身分；請勿以登入成功視為具有管理權限。";
       document.getElementById("saveBtn").disabled = !isListedAdmin;
       document.getElementById("saveAreaBtn").disabled = !isListedAdmin;
-      document.getElementById("newAreaBtn").disabled = !isListedAdmin;\n      document.getElementById("saveFloorBtn").disabled = !isListedAdmin;\n      document.getElementById("newFloorBtn").disabled = !isListedAdmin;
+      document.getElementById("newAreaBtn").disabled = !isListedAdmin;\n      document.getElementById("saveFloorBtn").disabled = !isListedAdmin;\n      document.getElementById("newFloorBtn").disabled = !isListedAdmin;\n      ["saveRoundBtn","newRoundBtn","seedRoundsBtn","saveRoundExceptionBtn"].forEach(id=>document.getElementById(id).disabled=!isListedAdmin);
       adminToggle.textContent = user ? "管理者設定" : "管理者登入";
     });
 
