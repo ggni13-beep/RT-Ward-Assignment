@@ -7,13 +7,19 @@
   <title>RT 病房區域配置</title>
   <style>
     :root{font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;color:#172536;background:#f4f7fa}
-    *{box-sizing:border-box}body{margin:0}header{background:#17324d;color:#fff;padding:22px 18px}
-    header h1{font-size:1.3rem;margin:0 0 5px}header p{margin:0;color:#d6e2ed;font-size:.88rem}
+    *{box-sizing:border-box}body{margin:0}header{background:#f5a400;color:#172536;padding:22px 18px}
+    header h1{font-size:1.3rem;margin:0 0 5px}header p{margin:0;color:#263442;font-size:.88rem}
     main{max-width:850px;margin:20px auto;padding:0 14px 36px}
     .toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
     .status{font-size:.82rem;color:#526579}.status:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#16a36a;margin-right:7px}
     .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:13px}
     .card{background:#fff;border:1px solid #dce5ed;border-radius:13px;padding:17px;box-shadow:0 2px 8px #17324d0a}
+    .card.area-w1{background:#9694f0;border-color:#8583df}
+    .card.area-w2{background:#08bf70;border-color:#06a961}
+    .card.area-w3{background:#f07162;border-color:#dc6557}
+    .card.area-w4{background:#a6d8d0;border-color:#91c8bf}
+    .card.area-w1 .floors,.card.area-w2 .floors,.card.area-w3 .floors,.card.area-w4 .floors{color:#263442}
+    .card.area-w1 .code,.card.area-w2 .code,.card.area-w3 .code,.card.area-w4 .code{background:#ffffffa8;border-color:#ffffff80;color:#172536}
     .card h2{margin:0 0 7px;font-size:1.15rem;color:#17324d}.floors{font-size:.85rem;color:#607286;margin-bottom:15px}
     .codes{display:flex;gap:7px;flex-wrap:wrap;min-height:35px}.code{background:#eaf1f7;border:1px solid #d6e1eb;border-radius:7px;padding:6px 10px;font-weight:650;font-size:.9rem}
     .empty{font-size:.86rem;color:#8493a2;padding:6px 0}.updated{font-size:.73rem;color:#8795a3;margin-top:14px}
@@ -239,7 +245,7 @@
       cards.innerHTML="";
       activeAreas().forEach(id=>{
         const data=areaData[id]||{}, codes=Array.isArray(data.staff_codes)?data.staff_codes:[];
-        const card=document.createElement("article"); card.className="card";
+        const card=document.createElement("article"); const areaCode=String(data.area_code||id).toUpperCase(); card.className="card"+(/^W[1-4]$/.test(areaCode)?" area-"+areaCode.toLowerCase():"");
         const h=document.createElement("h2"); h.textContent=data.area_code||id;
         const name=document.createElement("div"); name.className="floors"; name.textContent=data.area_name||"";
         const floor=document.createElement("div"); floor.className="floors";
