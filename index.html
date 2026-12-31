@@ -16,7 +16,8 @@
     .card{background:#fff;border:1px solid #dce5ed;border-radius:13px;padding:17px;box-shadow:0 2px 8px #17324d0a}
     .card h2{margin:0 0 7px;font-size:1.15rem;color:#17324d}.floors{font-size:.85rem;color:#607286;margin-bottom:15px}
     .codes{display:flex;gap:7px;flex-wrap:wrap;min-height:35px}.code{background:#eaf1f7;border:1px solid #d6e1eb;border-radius:7px;padding:6px 10px;font-weight:650;font-size:.9rem}
-    .empty{font-size:.86rem;color:#8493a2;padding:6px 0}.updated{font-size:.73rem;color:#8795a3;margin-top:14px}\n    .round-alert{margin:10px 0 12px;padding:10px 12px;border-left:4px solid #d18a18;background:#fff5df;border-radius:7px;color:#67430a;font-weight:750;font-size:.92rem}
+    .empty{font-size:.86rem;color:#8493a2;padding:6px 0}.updated{font-size:.73rem;color:#8795a3;margin-top:14px}
+    .round-alert{margin:10px 0 12px;padding:10px 12px;border-left:4px solid #d18a18;background:#fff5df;border-radius:7px;color:#67430a;font-weight:750;font-size:.92rem}
     button{border:0;border-radius:8px;padding:10px 13px;font:inherit;cursor:pointer;background:#1f5f91;color:#fff}
     button.secondary{background:#e7edf3;color:#20384e}button.danger{background:#a83c3c}
     button:disabled{opacity:.55;cursor:not-allowed}
@@ -161,7 +162,12 @@
   const adminToggle = document.getElementById("adminToggle");
   let currentUser = null;
   let areaData = {};
-  let areaOrder = [];\n  let floorData = {};\n  let floorOrder = [];\n  let roundData = {};\n  let roundOrder = [];\n  let exceptionData = {};
+  let areaOrder = [];
+  let floorData = {};
+  let floorOrder = [];
+  let roundData = {};
+  let roundOrder = [];
+  let exceptionData = {};
 
   const configMissing = Object.values(firebaseConfig).some(v => String(v).startsWith("REPLACE_"));
   if (configMissing) {
@@ -283,7 +289,7 @@
       areaData=next;areaOrder=Object.keys(next);render();statusEl.textContent="區域資料已同步（"+areaOrder.length+" 區）";
     },err=>{
       statusEl.textContent="區域讀取失敗（"+(err.code||"unknown")+"）："+err.message;
-      errorEl.textContent="動態區域讀取失敗。請確認已部署經審核的 V2 Rules；目前正式 Rules 只允許逐筆讀取 W1–W4。\n"+err.message;
+      errorEl.textContent="動態區域讀取失敗。請確認已部署經審核的 V2 Rules；目前正式 Rules 只允許逐筆讀取 W1–W4。\\n"+err.message;
     });
 
     adminToggle.addEventListener("click", () => panel.classList.toggle("hidden"));
@@ -293,7 +299,8 @@
       catch (e) { errorEl.textContent = e.message; }
     });
     document.getElementById("logoutBtn").addEventListener("click", () => signOut(auth));
-    document.getElementById("areaSelect").addEventListener("change", syncAreaEditor);\n    document.getElementById("floorAreaSelect").addEventListener("change",syncFloorEditor);
+    document.getElementById("areaSelect").addEventListener("change", syncAreaEditor);
+    document.getElementById("floorAreaSelect").addEventListener("change",syncFloorEditor);
     document.getElementById("floorSelect").addEventListener("change",syncFloorEditor);
     document.getElementById("roundAreaSelect").addEventListener("change",syncRoundEditor);
     document.getElementById("roundSelect").addEventListener("change",syncRoundEditor);
@@ -365,7 +372,10 @@
           : "此帳號不在目前 V2 前端管理者白名單中，因此不顯示編輯功能。若屬既有 UID 管理者，仍須另外整合其身分；請勿以登入成功視為具有管理權限。";
       document.getElementById("saveBtn").disabled = !isListedAdmin;
       document.getElementById("saveAreaBtn").disabled = !isListedAdmin;
-      document.getElementById("newAreaBtn").disabled = !isListedAdmin;\n      document.getElementById("saveFloorBtn").disabled = !isListedAdmin;\n      document.getElementById("newFloorBtn").disabled = !isListedAdmin;\n      ["saveRoundBtn","newRoundBtn","seedRoundsBtn","saveRoundExceptionBtn"].forEach(id=>document.getElementById(id).disabled=!isListedAdmin);
+      document.getElementById("newAreaBtn").disabled = !isListedAdmin;
+      document.getElementById("saveFloorBtn").disabled = !isListedAdmin;
+      document.getElementById("newFloorBtn").disabled = !isListedAdmin;
+      ["saveRoundBtn","newRoundBtn","seedRoundsBtn","saveRoundExceptionBtn"].forEach(id=>document.getElementById(id).disabled=!isListedAdmin);
       adminToggle.textContent = user ? "管理者設定" : "管理者登入";
     });
 
