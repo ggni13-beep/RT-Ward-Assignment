@@ -69,13 +69,24 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /supportRequests/{requestId} {
+      // Public fields only: no names, employee IDs, requester UID, or patient information.
       allow read: if true;
       allow create, update: if isAdmin()
-        && request.resource.data.area_id is string
+        && request.resource.data.keys().hasOnly([
+          'target_area_id','source_area_id','date','status','reason',
+          'support_staff_codes','created_at','updated_at'
+        ])
+        && request.resource.data.keys().hasAll([
+          'target_area_id','date','status','reason','support_staff_codes'
+        ])
+        && request.resource.data.target_area_id is string
+        && (!('source_area_id' in request.resource.data) || request.resource.data.source_area_id == null || request.resource.data.source_area_id is string)
         && request.resource.data.date is string
         && request.resource.data.status in ['requested','assigned','closed']
         && request.resource.data.reason is string
-        && request.resource.data.support_staff_codes is list;
+        && request.resource.data.reason.size() <= 300
+        && request.resource.data.support_staff_codes is list
+        && request.resource.data.support_staff_codes.size() <= 20;
       allow delete: if false;
     }
     match /auditLogs/{logId} {
