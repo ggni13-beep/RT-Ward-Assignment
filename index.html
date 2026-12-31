@@ -144,8 +144,10 @@
         render();
         statusEl.textContent = "資料已同步";
       }, err => {
-        statusEl.textContent = "資料讀取失敗";
-        errorEl.textContent = area + " 讀取失敗：" + err.message;
+        // Keep read diagnostics visible on the public page; the previous message was
+        // written only inside the hidden admin panel, concealing the actual cause.
+        statusEl.textContent = area + " 讀取失敗（" + (err.code || "unknown") + "）：" + err.message;
+        errorEl.textContent = area + " 讀取失敗（" + (err.code || "unknown") + "）：" + err.message;
       });
     });
 
