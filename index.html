@@ -73,7 +73,7 @@
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
   import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-  import { getFirestore, collection, doc, onSnapshot, setDoc, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+  import { getFirestore, doc, onSnapshot, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
   // 請在部署前填入 Firebase Console > Project settings > Your apps 的設定值。
   const firebaseConfig = {
@@ -116,7 +116,8 @@
         const card = document.createElement("article");
         card.className = "card";
         const h = document.createElement("h2"); h.textContent = area;
-        const floors = document.createElement("div"); floors.className = "floors"; floors.textContent = areasMeta[area].floors;
+        const floors = document.createElement("div"); floors.className = "floors"; const floorValue = Array.isArray(data.floors) ? data.floors.join("、") : (data.floors || areasMeta[area].floors);
+        floors.textContent = floorValue;
         const codeWrap = document.createElement("div"); codeWrap.className = "codes";
         if (!codes.length) {
           const empty = document.createElement("span"); empty.className = "empty"; empty.textContent = "尚未設定人員代碼"; codeWrap.append(empty);
@@ -131,12 +132,22 @@
       document.getElementById("codeInput").value = (areaData[selected]?.staff_codes || []).join("、");
     }
 
-    onSnapshot(collection(db, "areas"), snapshot => {
-      areaData = {};
-      snapshot.forEach(d => { if (areasMeta[d.id]) areaData[d.id] = d.data(); });
-      render();
-      statusEl.textContent = "資料已同步";
-    }, err => { statusEl.textContent = "資料讀取失敗"; errorEl.textContent = err.message; });
+    // 依目前 Firestore Rules 逐份讀取 W1–W4；避免 collection query 被拒絕。
+    // 逐份監聽也能保留即時同步，不需放寬公開讀取權限。
+    Object.keys(areasMeta).forEach(area => {
+      onSnapshot(doc(db, "areas", area), snapshot => {
+        if (snapshot.exists()) {
+          areaData[area] = snapshot.data();
+        } else {
+          delete areaData[area];
+        }
+        render();
+        statusEl.textContent = "資料已同步";
+      }, err => {
+        statusEl.textContent = "資料讀取失敗";
+        errorEl.textContent = area + " 讀取失敗：" + err.message;
+      });
+    });
 
     adminToggle.addEventListener("click", () => panel.classList.toggle("hidden"));
     document.getElementById("googleLogin").addEventListener("click", async () => {
@@ -163,14 +174,24 @@
       const btn = document.getElementById("saveBtn");
       btn.disabled = true; errorEl.textContent = "";
       try {
-        await setDoc(doc(db, "areas", area), {
-          area_code: area, floors: areasMeta[area].floors, staff_codes: codes,
+        // Preserve the verified Firestore schema: area_name (string), floors (list), staff_codes (list).
+        // Keep the existing floors array exactly; never replace it with the old UI's display string.
+        const existing = areaData[area] || {};
+        const floors = Array.isArray(existing.floors)
+          ? existing.floors
+          : String(existing.floors || areasMeta[area].floors).split(/[、,，]+/).map(x => x.trim()).filter(Boolean);
+        const batch = writeBatch(db);
+        batch.set(doc(db, "areas", area), {
+          area_name: existing.area_name || area,
+          floors,
+          staff_codes: codes,
           updated_at: serverTimestamp()
         }, { merge: true });
-        await addDoc(collection(db, "auditLogs"), {
+        batch.set(doc(db, "auditLogs", crypto.randomUUID()), {
           action: "update_area", area_code: area, staff_codes: codes,
           actor_uid: currentUser.uid, created_at: serverTimestamp()
         });
+        await batch.commit();
         errorEl.style.color = "#16734b";
         errorEl.textContent = area + " 已儲存並同步。";
       } catch (e) {
