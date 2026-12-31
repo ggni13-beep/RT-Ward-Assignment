@@ -3,10 +3,17 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
+    // Initial editable-admin allowlist. Keep UID-based admins collection
+    // as a compatible fallback for the existing administrator account.
     function isAdmin() {
       return signedIn()
-        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.enabled == true;
+        && (
+          request.auth.token.email in ["yamaymama@gmail.com","white19880212@gmail.com","a0903333627@gmail.com","e117090033@gmail.com","willmot0505@gmail.com"]
+          || (
+            exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+            && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.enabled == true
+          )
+        );
     }
     function validStringList(value, maxItems) {
       return value is list && value.size() <= maxItems;
