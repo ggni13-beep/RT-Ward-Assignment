@@ -73,7 +73,7 @@
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
   import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-  import { getFirestore, collection, doc, onSnapshot, setDoc, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+  import { getFirestore, doc, onSnapshot, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
   // 請在部署前填入 Firebase Console > Project settings > Your apps 的設定值。
   const firebaseConfig = {
@@ -174,14 +174,24 @@
       const btn = document.getElementById("saveBtn");
       btn.disabled = true; errorEl.textContent = "";
       try {
-        await setDoc(doc(db, "areas", area), {
-          area_code: area, floors: areasMeta[area].floors, staff_codes: codes,
+        // Preserve the verified Firestore schema: area_name (string), floors (list), staff_codes (list).
+        // Keep the existing floors array exactly; never replace it with the old UI's display string.
+        const existing = areaData[area] || {};
+        const floors = Array.isArray(existing.floors)
+          ? existing.floors
+          : String(existing.floors || areasMeta[area].floors).split(/[、,，]+/).map(x => x.trim()).filter(Boolean);
+        const batch = writeBatch(db);
+        batch.set(doc(db, "areas", area), {
+          area_name: existing.area_name || area,
+          floors,
+          staff_codes: codes,
           updated_at: serverTimestamp()
         }, { merge: true });
-        await addDoc(collection(db, "auditLogs"), {
+        batch.set(doc(db, "auditLogs", crypto.randomUUID()), {
           action: "update_area", area_code: area, staff_codes: codes,
           actor_uid: currentUser.uid, created_at: serverTimestamp()
         });
+        await batch.commit();
         errorEl.style.color = "#16734b";
         errorEl.textContent = area + " 已儲存並同步。";
       } catch (e) {
