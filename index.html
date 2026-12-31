@@ -195,7 +195,11 @@
       if(s.active===false||!s.start_date||dateText<s.start_date||(s.end_date&&dateText>s.end_date))return false;
       const day=dateWeekday(dateText); if(day!==Number(s.weekday))return false;
       const start=new Date(s.start_date+"T00:00:00Z"), current=new Date(dateText+"T00:00:00Z");
-      if(s.recurrence==="monthly")return start.getUTCDate()===current.getUTCDate();
+      if(s.recurrence==="monthly") {
+        const months=(current.getUTCFullYear()-start.getUTCFullYear())*12+(current.getUTCMonth()-start.getUTCMonth());
+        const ordinal=Math.ceil(current.getUTCDate()/7), startOrdinal=Math.ceil(start.getUTCDate()/7);
+        return months>=0&&months%Math.max(1,Number(s.interval)||1)===0&&ordinal===startOrdinal;
+      }
       const weeks=Math.floor((current-start)/604800000);
       return s.recurrence==="biweekly" ? weeks>=0&&weeks%Math.max(1,Number(s.interval)||2)===0
         : weeks>=0&&weeks%Math.max(1,Number(s.interval)||1)===0;
