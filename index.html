@@ -55,15 +55,7 @@
     <div id="signedIn" class="hidden">
       <p id="adminIdentity" class="hint"></p>
       <p id="permissionStatus" class="hint" aria-live="polite"></p>
-      <div id="editorControls" class="hidden">\n      <div class="row" style="margin:12px 0">
-        <select id="areaSelect" aria-label="選擇病房區域">
-          <option value="W1">W1</option><option value="W2">W2</option>
-          <option value="W3">W3</option><option value="W4">W4</option>
-        </select>
-        <input id="codeInput" placeholder="輸入人員代碼，以逗號分隔" autocomplete="off">
-        <button id="saveBtn">儲存配置</button>
-      </div>
-      <p class="hint">例如：A、B、C。儲存時只更新所選區域的主要人員代碼，不會修改樓層資料。</p>
+      <div id="editorControls" class="hidden">\n      <h3>區域基本資料</h3>\n      <div class="row" style="margin:12px 0">\n        <select id="areaSelect" aria-label="選擇病房區域"></select>\n        <input id="areaCodeInput" placeholder="顯示代碼，例如 W5" maxlength="20">\n        <input id="areaNameInput" placeholder="區域名稱">\n      </div>\n      <div class="row" style="margin:12px 0">\n        <input id="areaSortInput" type="number" placeholder="排序數字" style="max-width:130px">\n        <select id="areaActiveInput"><option value="true">啟用</option><option value="false">停用／封存</option></select>\n        <button id="saveAreaBtn">儲存區域資料</button>\n        <button id="newAreaBtn" class="secondary">新增區域</button>\n      </div>\n      <h3>主要人員配置</h3>\n      <div class="row" style="margin:12px 0">\n        <input id="codeInput" placeholder="輸入人員代碼，以逗號分隔" autocomplete="off">\n        <button id="saveBtn">儲存配置</button>\n      </div>\n      <p class="hint">例如：A、B、C。儲存時只更新所選區域的主要人員代碼，不會修改樓層資料。</p>
       </div>\n      <button class="secondary" id="logoutBtn">登出</button>
     </div>
     <div id="adminError" class="error" role="alert"></div>
