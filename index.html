@@ -54,7 +54,7 @@
     </div>
     <div id="signedIn" class="hidden">
       <p id="adminIdentity" class="hint"></p>
-      <div class="row" style="margin:12px 0">
+      <div id="editorControls" class="hidden">\n      <div class="row" style="margin:12px 0">
         <select id="areaSelect" aria-label="選擇病房區域">
           <option value="W1">W1</option><option value="W2">W2</option>
           <option value="W3">W3</option><option value="W4">W4</option>
@@ -63,7 +63,7 @@
         <button id="saveBtn">儲存配置</button>
       </div>
       <p class="hint">例如：A、B、C。儲存時會覆蓋該區域目前的代碼清單；不會修改其他區域。</p>
-      <button class="secondary" id="logoutBtn">登出</button>
+      </div>\n      <button class="secondary" id="logoutBtn">登出</button>
     </div>
     <div id="adminError" class="error" role="alert"></div>
   </section>
@@ -82,6 +82,15 @@
   projectId: "rt-ward-assignment",
   appId: "1:866154489809:web:c19bbb0780d311132662f0"
 };
+
+  // Front-end visibility only. Firestore Security Rules remain the actual authorization boundary.
+  const ADMIN_EMAILS = new Set([
+    "yamaymama@gmail.com",
+    "white19880212@gmail.com",
+    "a0903333627@gmail.com",
+    "e117090033@gmail.com",
+    "willmot0505@gmail.com"
+  ].map(email => email.toLowerCase()));
 
   const areasMeta = {
     W1: { floors: "14F" },
@@ -163,12 +172,23 @@
       currentUser = user;
       document.getElementById("signedOut").classList.toggle("hidden", !!user);
       document.getElementById("signedIn").classList.toggle("hidden", !user);
-      if (user) document.getElementById("adminIdentity").textContent = "已登入：" + (user.email || "Google 帳號") + "（是否可編輯由 Firestore Rules 判定）";
+      const email = (user?.email || "").toLowerCase();
+      const isListedAdmin = !!user && ADMIN_EMAILS.has(email);
+      document.getElementById("adminIdentity").textContent = user
+        ? "目前登入帳號：" + (user.email || "未提供 Email")
+        : "";
+      document.getElementById("editorControls").classList.toggle("hidden", !isListedAdmin);
+      document.getElementById("permissionStatus").textContent = !user
+        ? ""
+        : isListedAdmin
+          ? "管理者白名單符合：可使用管理介面。實際寫入仍由 Firebase Security Rules 驗證。"
+          : "此帳號不在目前 V2 前端管理者白名單中，因此不顯示編輯功能。若屬既有 UID 管理者，仍須另外整合其身分；請勿以登入成功視為具有管理權限。";
+      document.getElementById("saveBtn").disabled = !isListedAdmin;
       adminToggle.textContent = user ? "管理者設定" : "管理者登入";
     });
 
     document.getElementById("saveBtn").addEventListener("click", async () => {
-      if (!currentUser) { errorEl.textContent = "請先登入。"; return; }
+      if (!currentUser || !ADMIN_EMAILS.has((currentUser.email || "").toLowerCase())) { errorEl.textContent = "此帳號沒有前端管理者白名單權限。"; return; }
       const area = document.getElementById("areaSelect").value;
       const raw = document.getElementById("codeInput").value;
       const codes = [...new Set(raw.split(/[、,，\s]+/).map(x => x.trim()).filter(Boolean))];
